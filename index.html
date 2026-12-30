@@ -1,0 +1,175 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#171717">
+<title>My Tool Tracker</title>
+<style>
+*{box-sizing:border-box}
+body{background:#171717;color:white;font-family:system-ui;margin:0;padding:20px}
+h1{color:#ff881f;font-size:26px}
+button,input,select{font:inherit;padding:12px;border-radius:9px;border:1px solid #555;background:#292929;color:white}
+input,select{width:100%;margin:5px 0}
+button{cursor:pointer;margin:4px 0}
+.primary{background:#ff881f;color:black;font-weight:bold;border:0}
+.card{background:#252525;padding:15px;border-radius:12px;margin:10px 0}
+.stats{display:flex;gap:10px}
+.stats div{flex:1;background:#292929;padding:12px;border-radius:10px}
+strong{color:#ff881f}
+small{color:#bbb}
+img{max-width:100%;max-height:160px;border-radius:8px}
+</style>
+</head>
+<body>
+<h1>MY TOOL TRACKER</h1>
+<div class="stats">
+<div>Tools<br><strong id="count">0</strong></div>
+<div>Missing<br><strong id="missing">0</strong></div>
+<div>Value<br><strong id="total">$0</strong></div>
+</div>
+<p><button class="primary" onclick="editTool(-1)">+ Add Tool</button>
+<button onclick="backup()">Backup</button>
+<button onclick="document.getElementById('restore').click()">Restore</button></p>
+<input id="restore" type="file" accept=".json" hidden onchange="restoreBackup(event)">
+<input id="search" placeholder="Search tools..." oninput="render()">
+<div id="editor" class="card" hidden>
+<h2>Tool details</h2>
+<form id="form">
+<input id="name" placeholder="Tool name" required>
+<input id="brand" placeholder="Brand">
+<input id="model" placeholder="Model number">
+<input id="serial" placeholder="Serial number">
+<input id="box" list="boxes" placeholder="Toolbox or location">
+<datalist id="boxes">
+<option value="54300MBX">
+<option value="54801MB">
+<option value="54807MB">
+<option value="62482 Tool Bag">
+</datalist>
+<input id="value" type="number" min="0" step=".01" placeholder="Replacement value ($)">
+<input id="warranty" placeholder="Warranty expiration">
+<select id="status">
+<option>Unverified</option>
+<option>Present</option>
+<option>Missing</option>
+<option>Checked out</option>
+<option>Repair</option>
+</select>
+<label>Tool photo</label>
+<input id="photo" type="file" accept="image/*">
+<button class="primary" type="submit">Save Tool</button>
+<button type="button" onclick="editor.hidden=true">Cancel</button>
+</form>
+</div>
+<div id="list"></div>
+<script>
+const $=id=>document.getElementById(id);
+const editor=$('editor');
+const fields=['name','brand','model','serial','box','value','warranty','status'];
+const starter=[
+['Drill / Driver','CMCD710'],
+['Impact Driver','CMCF810'],
+['2.0Ah Battery 1','CMCB202'],
+['2.0Ah Battery 2','CMCB202'],
+['2.0Ah Battery 3','CMCB202'],
+['4.0Ah Battery','CMCB204'],
+['V20 Charger','CMCB104']
+].map(([name,model])=>({
+name,model,brand:'Craftsman',
+box:'54300MBX',status:'Unverified'
+}));
+let tools=JSON.parse(localStorage.getItem('myTools')||'null')||starter;
+let editing=-1;
+function save(){
+try{
+localStorage.setItem('myTools',JSON.stringify(tools));
+}catch(e){
+alert('Storage full. Export a backup.');
+}
+render();
+}
+function editTool(i){
+editing=i;
+const t=tools[i]||{};
+fields.forEach(k=>$(k).value=t[k]|| (k==='status'?'Unverified':''));
+$('photo').value='';
+editor.hidden=false;
+editor.scrollIntoView({behavior:'smooth'});
+}
+$('form').onsubmit=async e=>{
+e.preventDefault();
+let t={...(tools[editing]||{})};
+fields.forEach(k=>t[k]=$(k).value);
+const f=$('photo').files[0];
+if(f){
+t.photo=await new Promise((resolve,reject)=>{
+const r=new FileReader();
+r.onload=()=>resolve(r.result);
+r.onerror=reject;
+r.readAsDataURL(f);
+});
+}
+if(editing<0)tools.push(t);
+else tools[editing]=t;
+editor.hidden=true;
+save();
+};
+function render(){
+$('count').textContent=tools.length;
+$('missing').textContent=tools.filter(t=>t.status==='Missing').length;
+$('total').textContent='$'+tools.reduce((s,t)=>s+Number(t.value||0),0).toFixed(2);
+$('list').replaceChildren();
+const q=$('search').value.toLowerCase();
+tools.forEach((t,i)=>{
+if(![t.name,t.brand,t.model,t.serial,t.box].join(' ').toLowerCase().includes(q))return;
+const card=document.createElement('div');
+card.className='card';
+const title=document.createElement('h3');
+title.textContent=t.name;
+card.append(title);
+const info=document.createElement('p');
+info.textContent=[t.brand,t.model,t.box,t.status].filter(Boolean).join(' • ');
+card.append(info);
+if(t.photo&&t.photo.startsWith('data:image/')){
+const img=document.createElement('img');
+img.src=t.photo;
+card.append(img);
+}
+[['Edit',()=>editTool(i)],
+['Present',()=>{t.status='Present';save()}],
+['Missing',()=>{t.status='Missing';save()}],
+['Delete',()=>{if(confirm('Delete tool?')){tools.splice(i,1);save()}}]
+].forEach(([label,fn])=>{
+const b=document.createElement('button');
+b.textContent=label;
+b.onclick=fn;
+card.append(b,' ');
+});
+$('list').append(card);
+});
+}
+function backup(){
+const a=document.createElement('a');
+const url=URL.createObjectURL(new Blob([JSON.stringify(tools,null,2)],{type:'application/json'}));
+a.href=url;
+a.download='tool-tracker-backup.json';
+a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function restoreBackup(e){
+try{
+const data=JSON.parse(await e.target.files[0].text());
+if(!Array.isArray(data)||!data.every(t=>t&&typeof t.name==='string'))throw Error();
+if(confirm('Replace current inventory?')){
+tools=data;save();
+}
+}catch(err){alert('Invalid backup file');}
+e.target.value='';
+}
+save();
+</script>
+</body>
+</html>

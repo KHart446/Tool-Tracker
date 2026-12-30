@@ -3,72 +3,56 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#171717">
-<title>My Tool Tracker</title>
+<title>Tool Tracker V2</title>
 <style>
 *{box-sizing:border-box}
-body{background:#171717;color:white;font-family:system-ui;margin:0;padding:20px}
-h1{color:#ff881f;font-size:26px}
-button,input,select{font:inherit;padding:12px;border-radius:9px;border:1px solid #555;background:#292929;color:white}
-input,select{width:100%;margin:5px 0}
+body{margin:0;background:#171717;color:#fff;font-family:system-ui;padding:16px 16px 100px}
+h1{color:#ff881f;font-size:25px;margin-bottom:4px}
+h2{font-size:20px}
+small{color:#aaa}
+button,input,select,textarea{font:inherit;padding:12px;border-radius:9px;border:1px solid #555;background:#292929;color:white}
+input,select,textarea{width:100%;margin:5px 0}
 button{cursor:pointer;margin:4px 0}
-.primary{background:#ff881f;color:black;font-weight:bold;border:0}
-.card{background:#252525;padding:15px;border-radius:12px;margin:10px 0}
-.stats{display:flex;gap:10px}
-.stats div{flex:1;background:#292929;padding:12px;border-radius:10px}
+.primary{background:#ff881f;color:#171717;font-weight:700;border:0}
+.card{background:#252525;padding:15px;border-radius:13px;margin:10px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{background:#292929;padding:12px;border-radius:10px}
 strong{color:#ff881f}
-small{color:#bbb}
+.stat{font-size:23px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#222;display:flex;justify-content:space-around;padding:8px 4px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #444}
+nav button{border:0;background:none;font-size:12px;padding:8px}
+nav button.active{color:#ff881f}
 img{max-width:100%;max-height:160px;border-radius:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.missing{color:#ff7373}
+.present{color:#7fda94}
+label{display:block;color:#bbb;font-size:13px;margin-top:8px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<h1>MY TOOL TRACKER</h1>
-<div class="stats">
-<div>Tools<br><strong id="count">0</strong></div>
-<div>Missing<br><strong id="missing">0</strong></div>
-<div>Value<br><strong id="total">$0</strong></div>
-</div>
-<p><button class="primary" onclick="editTool(-1)">+ Add Tool</button>
-<button onclick="backup()">Backup</button>
-<button onclick="document.getElementById('restore').click()">Restore</button></p>
-<input id="restore" type="file" accept=".json" hidden onchange="restoreBackup(event)">
-<input id="search" placeholder="Search tools..." oninput="render()">
+<h1>TOOL TRACKER</h1>
+<small>VERSION 2 • PERSONAL INVENTORY</small>
+<div id="screen"></div>
 <div id="editor" class="card" hidden>
-<h2>Tool details</h2>
+<h2>Tool Details</h2>
 <form id="form">
-<input id="name" placeholder="Tool name" required>
-<input id="brand" placeholder="Brand">
-<input id="model" placeholder="Model number">
-<input id="serial" placeholder="Serial number">
-<input id="box" list="boxes" placeholder="Toolbox or location">
-<datalist id="boxes">
-<option value="54300MBX">
-<option value="54801MB">
-<option value="54807MB">
-<option value="62482 Tool Bag">
-</datalist>
-<input id="value" type="number" min="0" step=".01" placeholder="Replacement value ($)">
-<input id="warranty" placeholder="Warranty expiration">
-<select id="status">
-<option>Unverified</option>
-<option>Present</option>
-<option>Missing</option>
-<option>Checked out</option>
-<option>Repair</option>
-</select>
+<div id="fields"></div>
 <label>Tool photo</label>
 <input id="photo" type="file" accept="image/*">
+<label>Receipt photo</label>
+<input id="receipt" type="file" accept="image/*">
 <button class="primary" type="submit">Save Tool</button>
-<button type="button" onclick="editor.hidden=true">Cancel</button>
+<button type="button" onclick="cancelEdit()">Cancel</button>
 </form>
 </div>
-<div id="list"></div>
+<nav id="nav"></nav>
+<input type="file" id="restore" accept=".json" hidden>
 <script>
 const $=id=>document.getElementById(id);
-const editor=$('editor');
-const fields=['name','brand','model','serial','box','value','warranty','status'];
 const starter=[
 ['Drill / Driver','CMCD710'],
 ['Impact Driver','CMCF810'],
@@ -81,94 +65,256 @@ const starter=[
 name,model,brand:'Craftsman',
 box:'54300MBX',status:'Unverified'
 }));
-let tools=JSON.parse(localStorage.getItem('myTools')||'null')||starter;
-let editing=-1;
+let tools;
+try{
+tools=JSON.parse(localStorage.getItem('myTools')||'null')||starter;
+}catch(e){tools=starter}
+let boxes;
+try{
+boxes=JSON.parse(localStorage.getItem('toolBoxes')||'null')||[
+'54300MBX','54801MB','54807MB','62482 Tool Bag','Other'
+];
+}catch(e){boxes=['Other']}
+let page='Home',filter='',query='',editing=-1;
+const statuses=['Unverified','Present','Missing','Checked out','Repair'];
+const fields=[
+['name','Tool name','text'],
+['brand','Brand','text'],
+['model','Model number','text'],
+['serial','Serial number','text'],
+['barcode','Barcode / QR ID','text'],
+['box','Toolbox','text'],
+['drawer','Drawer / compartment','text'],
+['purchase','Purchase price ($)','number'],
+['value','Replacement value ($)','number'],
+['date','Purchase date','date'],
+['warranty','Warranty expiration','date'],
+['maintenance','Last maintenance','date'],
+['borrower','Checked out to','text'],
+['notes','Notes','textarea'],
+['status','Status','select']
+];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;',
+'"':'&quot;',"'":'&#39;'
+}[c]));
+const money=n=>Number(n||0).toLocaleString('en-US',{
+style:'currency',currency:'USD'
+});
 function save(){
 try{
 localStorage.setItem('myTools',JSON.stringify(tools));
+localStorage.setItem('toolBoxes',JSON.stringify(boxes));
 }catch(e){
-alert('Storage full. Export a backup.');
+alert('Storage full or unavailable. Export a backup now.');
 }
 render();
 }
+function go(p){
+page=p;filter='';query='';
+$('editor').hidden=true;
+render();
+}
+function render(){
+$('nav').innerHTML=[
+['Home','⌂'],['Tools','⚒'],['Scan','▣'],
+['Check','✓'],['Settings','⚙']
+].map(([p,i])=>`<button class="${page===p?'active':''}" onclick="go('${p}')">${i}<br>${p}</button>`).join('');
+const s=$('screen');
+if(page==='Home'){
+s.innerHTML=`
+<div class="stats" style="margin-top:16px">
+<div>Tools<br><strong class="stat">${tools.length}</strong></div>
+<div>Missing<br><strong class="stat">${tools.filter(t=>t.status==='Missing').length}</strong></div>
+<div>Value<br><strong>${money(tools.reduce((a,t)=>a+Number(t.value||0),0))}</strong></div>
+</div>
+<button class="primary" style="width:100%;margin-top:15px" onclick="editTool(-1)">+ Add Tool</button>
+<h2>My Toolboxes</h2>
+${boxes.map((b,i)=>`<div class="card">
+<strong>🧰 ${esc(b)}</strong>
+<p>${tools.filter(t=>t.box===b).length} tools</p>
+<button onclick="openBox(${i})">View Toolbox →</button>
+</div>`).join('')}
+<button onclick="addBox()">+ Add Toolbox</button>`;
+}else if(page==='Tools'){
+s.innerHTML=`
+<h2>${esc(filter||'All Tools')}</h2>
+<button class="primary" onclick="editTool(-1)">+ Add Tool</button>
+<input id="search" placeholder="Search tools, models, serials..." value="${esc(query)}">
+<div id="list"></div>`;
+$('search').oninput=e=>{query=e.target.value;drawTools()};
+drawTools();
+}else if(page==='Check'){
+s.innerHTML=`<h2>Tool Checklist</h2>
+<p>Verify your tools before leaving the jobsite.</p>
+<button onclick="resetCheck()">Start New Check</button>
+${tools.map((t,i)=>`<div class="card">
+<b>${esc(t.name)}</b><br>
+<small>${esc(t.box)} • ${esc(t.drawer||'')}</small>
+<select onchange="changeStatus(${i},this.value)">
+${statuses.map(x=>`<option ${x===t.status?'selected':''}>${x}</option>`).join('')}
+</select></div>`).join('')}`;
+}else if(page==='Scan'){
+s.innerHTML=`<h2>Find by Barcode or QR ID</h2>
+<p>Enter a code or use your iPhone camera to read a compatible QR label.</p>
+<input id="scanCode" placeholder="Enter tool ID or barcode">
+<button class="primary" onclick="findCode()">Find Tool</button>
+<div id="scanResult"></div>
+<small>Live camera scanning inside the app is not enabled in this version.</small>`;
+}else{
+s.innerHTML=`<h2>Settings</h2>
+<div class="card">
+<h3>Inventory Backup</h3>
+<button class="primary" onclick="backup()">Export Backup</button>
+<button onclick="$('restore').click()">Restore Backup</button>
+<button onclick="exportCSV()">Export CSV</button>
+</div>
+<div class="card">
+<h3>Toolboxes</h3>
+${boxes.map(b=>`<p>${esc(b)}</p>`).join('')}
+<button onclick="addBox()">+ Add Toolbox</button>
+</div>
+<div class="card">
+<h3>About</h3>
+<p>Tool Tracker V2</p>
+<p>Free • Local device storage</p>
+<small>Back up regularly to iCloud Drive.</small>
+</div>`;
+}
+}
+function openBox(i){
+page='Tools';filter=boxes[i];query='';render();
+}
+function addBox(){
+let b=prompt('New toolbox name or model');
+if(b&&b.trim()&&!boxes.includes(b.trim())){
+boxes.push(b.trim());save();
+}
+}
+function drawTools(){
+$('list').innerHTML=tools.map((t,i)=>{
+if(filter&&t.box!==filter)return '';
+if(!Object.values(t).filter(v=>typeof v==='string'&&!v.startsWith('data:')).join(' ').toLowerCase().includes(query.toLowerCase()))return '';
+return `<div class="card">
+<h3>${esc(t.name)}</h3>
+<small>${esc(t.brand)} • ${esc(t.model)}</small>
+<p>🧰 ${esc(t.box)} ${esc(t.drawer||'')}</p>
+<p class="${t.status==='Missing'?'missing':'present'}">${esc(t.status)}</p>
+${t.value?`<p>${money(t.value)}</p>`:''}
+${t.photo&&t.photo.startsWith('data:image/')?`<img src="${esc(t.photo)}">`:''}
+<div class="row">
+<button onclick="editTool(${i})">Edit</button>
+<button onclick="changeStatus(${i},'Present')">Present</button>
+<button onclick="changeStatus(${i},'Missing')">Missing</button>
+</div>
+</div>`;
+}).join('')||'<p>No matching tools.</p>';
+}
 function editTool(i){
 editing=i;
-const t=tools[i]||{};
-fields.forEach(k=>$(k).value=t[k]|| (k==='status'?'Unverified':''));
+const t=tools[i]||{box:filter,brand:'Craftsman',status:'Unverified'};
+$('fields').innerHTML=fields.map(([k,l,type])=>{
+let v=esc(t[k]||'');
+if(type==='select')return `<label>${l}</label><select id="f_${k}">${statuses.map(x=>`<option ${x===t[k]?'selected':''}>${x}</option>`).join('')}</select>`;
+if(type==='textarea')return `<label>${l}</label><textarea id="f_${k}">${v}</textarea>`;
+if(k==='box')return `<label>${l}</label><input id="f_box" list="boxList" value="${v}"><datalist id="boxList">${boxes.map(b=>`<option value="${esc(b)}">`).join('')}</datalist>`;
+return `<label>${l}</label><input id="f_${k}" type="${type}" value="${v}" ${k==='name'?'required':''} ${type==='number'?'min="0" step=".01"':''}>`;
+}).join('')+(i>=0?'<button type="button" onclick="deleteTool()">Delete Tool</button>':'');
 $('photo').value='';
-editor.hidden=false;
-editor.scrollIntoView({behavior:'smooth'});
+$('receipt').value='';
+$('screen').hidden=true;
+$('editor').hidden=false;
+window.scrollTo(0,0);
+}
+function cancelEdit(){
+$('editor').hidden=true;
+$('screen').hidden=false;
+render();
+}
+function readPhoto(file){
+return new Promise((resolve,reject)=>{
+const reader=new FileReader();
+reader.onerror=reject;
+reader.onload=()=>{
+const img=new Image();
+img.onerror=reject;
+img.onload=()=>{
+const c=document.createElement('canvas');
+const scale=Math.min(1,900/Math.max(img.width,img.height));
+c.width=Math.round(img.width*scale);
+c.height=Math.round(img.height*scale);
+c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+resolve(c.toDataURL('image/jpeg',0.72));
+};
+img.src=reader.result;
+};
+reader.readAsDataURL(file);
+});
 }
 $('form').onsubmit=async e=>{
 e.preventDefault();
 let t={...(tools[editing]||{})};
-fields.forEach(k=>t[k]=$(k).value);
-const f=$('photo').files[0];
-if(f){
-t.photo=await new Promise((resolve,reject)=>{
-const r=new FileReader();
-r.onload=()=>resolve(r.result);
-r.onerror=reject;
-r.readAsDataURL(f);
-});
+fields.forEach(([k])=>t[k]=$('f_'+k).value);
+try{
+for(const k of ['photo','receipt']){
+if($(k).files[0])t[k]=await readPhoto($(k).files[0]);
 }
+}catch(e){alert('Photo could not be loaded.');return}
+if(t.box&&!boxes.includes(t.box))boxes.push(t.box);
 if(editing<0)tools.push(t);
 else tools[editing]=t;
-editor.hidden=true;
-save();
+cancelEdit();save();
 };
-function render(){
-$('count').textContent=tools.length;
-$('missing').textContent=tools.filter(t=>t.status==='Missing').length;
-$('total').textContent='$'+tools.reduce((s,t)=>s+Number(t.value||0),0).toFixed(2);
-$('list').replaceChildren();
-const q=$('search').value.toLowerCase();
-tools.forEach((t,i)=>{
-if(![t.name,t.brand,t.model,t.serial,t.box].join(' ').toLowerCase().includes(q))return;
-const card=document.createElement('div');
-card.className='card';
-const title=document.createElement('h3');
-title.textContent=t.name;
-card.append(title);
-const info=document.createElement('p');
-info.textContent=[t.brand,t.model,t.box,t.status].filter(Boolean).join(' • ');
-card.append(info);
-if(t.photo&&t.photo.startsWith('data:image/')){
-const img=document.createElement('img');
-img.src=t.photo;
-card.append(img);
+function deleteTool(){
+if(editing>=0&&confirm('Delete this tool?')){
+tools.splice(editing,1);cancelEdit();save();
 }
-[['Edit',()=>editTool(i)],
-['Present',()=>{t.status='Present';save()}],
-['Missing',()=>{t.status='Missing';save()}],
-['Delete',()=>{if(confirm('Delete tool?')){tools.splice(i,1);save()}}]
-].forEach(([label,fn])=>{
-const b=document.createElement('button');
-b.textContent=label;
-b.onclick=fn;
-card.append(b,' ');
-});
-$('list').append(card);
-});
 }
-function backup(){
+function changeStatus(i,status){
+tools[i].status=status;
+tools[i].lastChecked=new Date().toISOString();
+save();
+}
+function resetCheck(){
+if(confirm('Start a new inventory check?')){
+tools.forEach(t=>t.status='Unverified');save();
+}
+}
+function findCode(){
+const code=$('scanCode').value.trim();
+if(!code)return;
+const i=tools.findIndex(t=>[t.barcode,t.serial].includes(code));
+$('scanResult').textContent=i<0?'No matching tool.':'Found: '+tools[i].name;
+if(i>=0)editTool(i);
+}
+function download(data,name,type){
 const a=document.createElement('a');
-const url=URL.createObjectURL(new Blob([JSON.stringify(tools,null,2)],{type:'application/json'}));
-a.href=url;
-a.download='tool-tracker-backup.json';
-a.click();
+const url=URL.createObjectURL(new Blob([data],{type}));
+a.href=url;a.download=name;a.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function restoreBackup(e){
+function backup(){
+download(JSON.stringify({version:2,tools,boxes},null,2),
+'tool-tracker-v2-backup.json','application/json');
+}
+function exportCSV(){
+const keys=fields.map(f=>f[0]);
+const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+download([keys.join(','),...tools.map(t=>keys.map(k=>cell(t[k])).join(','))].join('\n'),'tool-inventory.csv','text/csv');
+}
+$('restore').onchange=async e=>{
 try{
-const data=JSON.parse(await e.target.files[0].text());
-if(!Array.isArray(data)||!data.every(t=>t&&typeof t.name==='string'))throw Error();
-if(confirm('Replace current inventory?')){
-tools=data;save();
+const d=JSON.parse(await e.target.files[0].text());
+const list=Array.isArray(d)?d:d.tools;
+if(!Array.isArray(list)||!list.every(t=>t&&typeof t.name==='string'))throw Error();
+if(confirm('Replace current inventory with backup?')){
+tools=list;
+if(Array.isArray(d.boxes))boxes=d.boxes.filter(b=>typeof b==='string');
+save();
 }
-}catch(err){alert('Invalid backup file');}
+}catch(err){alert('Invalid backup file')}
 e.target.value='';
-}
+};
 save();
 </script>
 </body>
